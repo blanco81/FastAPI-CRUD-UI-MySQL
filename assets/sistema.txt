@@ -1,0 +1,143 @@
+from nanoid import generate
+from sqlalchemy import Boolean, Column, Date, DateTime, Integer, String, ForeignKey, Text
+from sqlalchemy.orm import relationship
+from sqlalchemy_utils import StringEncryptedType
+from app.config import settings
+from app.db.base import Base
+from app.utils.mixins import SoftDeleteMixin, TimestampMixin, TimestampLogMixin
+
+KEY = settings.DB_SECRET_KEY
+
+
+class Usuario(Base, SoftDeleteMixin, TimestampMixin):
+    __tablename__ = "usuarios"
+
+    id = Column(String(40), primary_key=True, default=generate)
+    nome_completo = Column(String(200), nullable=False)
+    email = Column(String(200), nullable=False)
+    password = Column(String(200), nullable=False)
+    nivel_acesso = Column(String(200))
+    
+    logs = relationship("Log", back_populates="usuario")
+    
+    # Relação N:1 com Instituicao
+    estabelecimento_id = Column(String(40), ForeignKey('instituicao.id'), nullable=False)
+    estabelecimento = relationship("Instituicao", back_populates="usuarios")
+
+
+class Log(Base, TimestampLogMixin):
+    __tablename__ = "logs"
+
+    id = Column(String(40), primary_key=True, default=generate)
+    acao = Column(String(200), nullable=False)
+
+    usuario_id = Column(String(40), ForeignKey("usuarios.id"))
+    usuario = relationship("Usuario", back_populates="logs", lazy="selectin")
+    
+class Instituicao(Base):
+    __tablename__ = 'instituicao'
+
+    id = Column(String(40), primary_key=True)
+    codigo = Column(String(20), unique=True, nullable=False)
+    nome_completo = Column(String(100), nullable=False)
+    endereco = Column(Text, nullable=False)
+    cidade = Column(String(200), nullable=False)
+    provincia = Column(String(200), nullable=False)
+    capacidade_maxima = Column(Integer, nullable=False)
+    nivel_seguranca = Column(String(200), nullable=False) #'mínima', 'média', 'máxima'
+    data_inauguracao = Column(Date)
+    telefone = Column(String(20))
+    email = Column(String(100))
+    nome_diretor = Column(String(200))
+
+    # Relações
+    reclusos = relationship("Recluso", back_populates="instituicao")
+    funcionarios = relationship("Funcionario", back_populates="instituicao")      
+    usuarios = relationship("Usuario", back_populates="instituicao")
+
+
+class Funcionario(Base, SoftDeleteMixin, TimestampMixin):
+    __tablename__ = 'funcionarios'
+
+    id = Column(String(40), primary_key=True)
+    nome_completo = Column(String(200), nullable=False)
+    foto = Column(String(200), nullable=True)
+    data_nascimento = Column(Date)
+    ocupacao = Column(String(200), nullable=False) # Medico, Secretaria, Oficial 
+    identificacao = Column(String(200), nullable=False)
+    turno = Column(String(200), nullable=False)
+
+    registrado_por = Column(String(200), nullable=False) # Receve o nome do utilizador do sistema que cadastra
+
+    # Relação N:1 com Instituicao
+    estabelecimento_id = Column(String(40), ForeignKey('instituicao.id'), nullable=False)
+    estabelecimento = relationship("Instituicao", back_populates="funcionarios")
+    
+
+class Recluso(Base, SoftDeleteMixin, TimestampMixin):
+    __tablename__ = 'reclusos'
+
+    id = Column(String(40), primary_key=True)
+    nome_completo = Column(String(200), nullable=False)
+    foto = Column(String(200), nullable=True)
+    data_nascimento = Column(Date)
+    identificacao = Column(String(200), nullable=False)
+    cidade_origem = Column(String(200), nullable=False)
+    municipio_origem = Column(String(200), nullable=False)
+    provincia_origem = Column(String(200), nullable=False)
+    cela_alocacao = Column(String(200), nullable=False)
+    tipo_regime = Column(String(200), nullable=False) # 'fechado', 'semi-aberto', 'aberto'
+    reincidente = Column(Boolean, nullable=False)
+    data_entrada = Column(Date, nullable=False)
+    data_saida_prevista = Column(Date)
+    situacao_juridica = Column(Text)
+    observacoes = Column(Text)
+    
+    prontuario = relationship("ProntuarioSaude", back_populates="recluso")
+
+    visitas = relationship("Visita", back_populates="recluso")
+    servicos_medicos = relationship("AtendimentoMedico", back_populates="recluso")
+        
+    estabelecimento_id = Column(String(40), ForeignKey('instituicao.id'))
+    estabelecimento = relationship("Instituicao", back_populates="reclusos")
+    
+class Visita(Base, SoftDeleteMixin, TimestampMixin):
+    __tablename__ = 'visitas'
+
+    id = Column(String(40), primary_key=True)
+    nome_visitante = Column(String(200), nullable=False)
+    identificacao_visitante = Column(String(200), nullable=False)
+    telefone_visitante = Column(String(200), nullable=False)
+    localizacao_visitante = Column(Text)
+    data_visita = Column(DateTime, nullable=False)
+    registrado_por = Column(String(200), nullable=False) # Receve o nome do utilizador do sistema que cadastra
+
+    recluso_id = Column(String(40), ForeignKey('reclusos.id'))
+    recluso = relationship("Recluso", back_populates="visitas")
+    
+    
+class ProntuarioSaude(Base, SoftDeleteMixin, TimestampMixin):
+    __tablename__ = 'prontuarios_saude'
+
+    id = Column(String(40), primary_key=True)    
+    tipo_sanguineo = Column(String(5))  # Ex: "O+", "A-", etc.
+    alergias = Column(Text)
+    medicacao_continua = Column(Text)
+    condicoes_previas = Column(Text)
+
+    recluso_id = Column(String(40), ForeignKey('reclusos.id'), nullable=False)
+    recluso = relationship("Recluso", back_populates="prontuario")
+
+
+class AtendimentoMedico(Base, SoftDeleteMixin, TimestampMixin):
+    __tablename__ = 'atendimentos_medicos'
+
+    id = Column(String(40), primary_key=True)
+    data_hora = Column(DateTime, nullable=False)
+    tipo_atendimento = Column(String(200))  # Ex: 'Consulta', 'Emergência'
+    diagnostico = Column(Text)
+    tratamento = Column(Text)
+    atendido_por = Column(String(200))
+
+    recluso_id = Column(String(40), ForeignKey('reclusos.id'))
+    recluso = relationship("Recluso", back_populates="servicos_medicos")
